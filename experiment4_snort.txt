@@ -1,0 +1,86 @@
+===============================================================================
+ EXPERIMENT 4 - INTRUSION DETECTION SYSTEM (SNORT + WIRESHARK)
+===============================================================================
+
+#############################  COMMANDS (copy-paste)  #########################
+
+### INSTALL ###
+sudo apt update && sudo apt install snort -y
+snort -V
+# (installer asks for your network range in CIDR e.g. 192.168.1.0/24 = $HOME_NET)
+
+### FIND INTERFACE ###
+ip a                       # e.g. eth0 or ens33
+
+### SNIFFER TEST (Ctrl+C to stop) ###
+sudo snort -v -i eth0
+
+### ADD RULES ###
+sudo nano /etc/snort/rules/local.rules
+# paste these two lines:
+#   alert icmp any any -> $HOME_NET any (msg:"ICMP ping detected"; sid:1000001; rev:1;)
+#   alert tcp any any -> $HOME_NET 22 (msg:"SSH connection attempt"; flags:S; sid:1000002; rev:1;)
+# snort.conf must contain:  include $RULE_PATH/local.rules
+
+### VALIDATE + RUN (IDS mode) ###
+sudo snort -T -c /etc/snort/snort.conf -i eth0          # validate config
+sudo snort -A console -q -c /etc/snort/snort.conf -i eth0   # run, alerts to screen
+
+### TRIGGER (from a 2nd machine) ###
+ping <snort-host>
+nmap -p22 <snort-host>
+
+### CONFIRM IN WIRESHARK (display filters) ###
+# icmp
+# tcp.port == 22
+# tcp.flags.syn==1 and tcp.flags.ack==0
+
+
+###############################################################################
+ INSTRUCTIONS, NOTES & VIVA   (scroll down)
+###############################################################################
+
+Aim : Develop/configure a simple IDS using Snort to monitor traffic and detect
+      breaches; verify the packets in Wireshark.
+Tools: Snort (signature IDS), Wireshark, a 2nd machine to send traffic.
+
+-------------------------------------------------------------------------------
+ KEY CONCEPTS
+-------------------------------------------------------------------------------
+* IDS vs IPS : IDS detects + ALERTS; IPS detects + BLOCKS inline.
+* Detection  : signature-based (Snort, matches known patterns) vs anomaly-based.
+* Snort modes: sniffer | packet logger | NIDS (we use NIDS).
+* $HOME_NET  : the network you protect (set at install, in snort.conf).
+* HIDS vs NIDS: host-based vs network-based.
+
+-------------------------------------------------------------------------------
+ WHAT EACH STEP DOES
+-------------------------------------------------------------------------------
+* Install: pulls Snort; installer sets $HOME_NET from the CIDR you enter.
+* Sniffer test (-v): prints packets, proves Snort sees traffic (-vde for more).
+* Rules: action proto src_ip src_port -> dst_ip dst_port (options). Each local
+  rule needs a UNIQUE sid >= 1000000. flags:S matches a TCP SYN (conn attempt).
+* Validate (-T): dry-run that catches typos before going live.
+* Run: -A console alert to screen, -q quiet, -c config, -i interface.
+* Confirm: capture in Wireshark, apply the filter for the rule you triggered.
+
+-------------------------------------------------------------------------------
+ EXPECTED RESULT
+-------------------------------------------------------------------------------
+Console alerts in real time, e.g.:
+  [**] [1:1000001:1] ICMP ping detected [**]  {ICMP} 192.168.1.20 -> 192.168.1.10
+Wireshark shows the exact packets that triggered them.
+
+-------------------------------------------------------------------------------
+ TROUBLESHOOTING
+-------------------------------------------------------------------------------
+* No alerts     -> wrong -i interface, or $HOME_NET doesn't cover the traffic.
+* Config errors -> run -T; it prints the bad line.
+* sid conflict  -> each rule needs a unique sid >= 1000000.
+
+-------------------------------------------------------------------------------
+ LIKELY VIVA QUESTIONS
+-------------------------------------------------------------------------------
+* IDS vs IPS?  Signature vs anomaly?  What is $HOME_NET?
+* Role of sid and rev?  Snort's three modes?
+* Why pair Snort with Wireshark?  HIDS vs NIDS?

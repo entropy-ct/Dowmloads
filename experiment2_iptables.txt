@@ -1,0 +1,107 @@
+===============================================================================
+ EXPERIMENT 2 - FIREWALL WITH IPTABLES
+===============================================================================
+
+#############################  COMMANDS (copy-paste)  #########################
+
+### RESET / panic button - clears all rules, reopens everything ###
+sudo iptables -F
+sudo iptables -P INPUT ACCEPT
+sudo iptables -P FORWARD ACCEPT
+sudo iptables -P OUTPUT ACCEPT
+
+### QUICK SELF-TEST (one machine, proves a rule works) ###
+sudo iptables -L -v -n --line-numbers                             # view rules
+sudo iptables -A INPUT -p icmp --icmp-type echo-request -j DROP    # block ping
+ping -c 3 127.0.0.1                                                # should FAIL
+sudo iptables -L INPUT -v -n --line-numbers                        # counter > 0
+sudo iptables -F                                                   # clear again
+
+### BUILD THE FIREWALL (default-deny) ###
+sudo iptables -F
+sudo iptables -P INPUT DROP
+sudo iptables -P FORWARD DROP
+sudo iptables -P OUTPUT ACCEPT
+sudo iptables -A INPUT -i lo -j ACCEPT
+sudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+sudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT                 # SSH
+sudo iptables -A INPUT -p tcp --dport 80 -j ACCEPT                 # HTTP
+sudo iptables -A INPUT -s 192.168.1.50 -j DROP                     # block an IP
+sudo iptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 1/s -j ACCEPT
+sudo iptables -A INPUT -j LOG --log-prefix "IPT-DROP: " --log-level 4
+sudo iptables -L -v -n --line-numbers                             # review
+
+### TEST FROM A SECOND MACHINE ###
+nmap -sS <kali-ip>                 # allowed ports open, blocked filtered
+ping <kali-ip>                     # throttled by rate-limit
+sudo hping3 --icmp --flood <kali-ip>
+
+### SAVE (persist across reboot) ###
+sudo apt install iptables-persistent -y
+sudo mkdir -p /etc/iptables
+sudo iptables-save | sudo tee /etc/iptables/rules.v4
+
+
+###############################################################################
+ INSTRUCTIONS, NOTES & VIVA   (scroll down)
+###############################################################################
+
+Aim : Configure a host firewall using iptables, write rules to filter traffic,
+      and test its effectiveness against various network attacks.
+Tools: iptables (built in); a 2nd machine/VM with nmap, ping, hping3.
+
+-------------------------------------------------------------------------------
+ BEFORE YOU START
+-------------------------------------------------------------------------------
+* Run in the Kali DESKTOP terminal, NOT over SSH (a default-DROP policy can cut
+  your own session). Use the RESET block above to recover.
+* The cheat sheet gives only command TEMPLATES. YOU choose, per task:
+    (1) CHAIN  - INPUT / OUTPUT / FORWARD
+    (2) PROTOCOL + PORT
+    (3) ACTION - ACCEPT / DROP / REJECT
+    (4) ORDER  - rules read top-to-bottom, first match wins.
+
+-------------------------------------------------------------------------------
+ KEY CONCEPTS
+-------------------------------------------------------------------------------
+* Tables : filter (default), nat, mangle.
+* Chains : INPUT = packets TO this machine | OUTPUT = FROM it | FORWARD = routed through.
+* Rule   : match condition + target (ACCEPT/DROP/REJECT).
+* Policy : default action when no rule matches.
+* Stateful: conntrack tracks states NEW, ESTABLISHED, RELATED, INVALID.
+
+-------------------------------------------------------------------------------
+ WHAT EACH BLOCK DOES
+-------------------------------------------------------------------------------
+* Self-test: blocks incoming ping so you SEE a rule take effect (ping fails),
+  then flushes it.
+* Build: default-deny inbound; allow loopback and replies to your own traffic;
+  open SSH(22)+HTTP(80); drop a named attacker IP; rate-limit ping; log drops.
+  (LOG only records - it does NOT block; the DROP policy does.)
+* Test: from a 2nd machine, nmap shows open vs filtered; ping is throttled;
+  hit-counters rise on matching rules = proof they fire.
+* Save: iptables-save writes rules so iptables-persistent restores them on boot.
+  Reload manually: sudo iptables-restore < /etc/iptables/rules.v4
+
+-------------------------------------------------------------------------------
+ EXPECTED RESULT
+-------------------------------------------------------------------------------
+Only ports 22 and 80 reachable; other ports filtered; pings throttled; the
+blocked IP dropped; rule counters increasing.
+
+-------------------------------------------------------------------------------
+ TROUBLESHOOTING
+-------------------------------------------------------------------------------
+* Locked out / no network -> run the RESET block.
+* Rules gone after reboot  -> you didn't save (SAVE block).
+* A rule never matches     -> ORDER; a broad DROP above it wins first.
+
+-------------------------------------------------------------------------------
+ LIKELY VIVA QUESTIONS
+-------------------------------------------------------------------------------
+* DROP vs REJECT? DROP discards silently (times out); REJECT sends an error.
+* INPUT vs OUTPUT vs FORWARD chain?
+* Why allow ESTABLISHED,RELATED? So replies to your own outbound return.
+* Why does rule order matter? First match wins.
+* Stateful vs stateless firewall?
+* Does LOG stop a packet? No - needs a separate DROP.
